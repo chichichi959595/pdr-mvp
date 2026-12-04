@@ -5,10 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>PDR 定位測試</title>
 <style>
-  :root { color-scheme: dark; --bg:#111; --card:#1c1c1e; --fg:#eee; --mut:#999; --acc:#4da3ff; --ok:#3ccf6e; --warn:#ffb020; }
+  :root { color-scheme: dark; --bg:#111; --card:#1c1c1e; --fg:#eee; --mut:#999; --acc:#4da3ff; --w:#c58cff; --ok:#3ccf6e; --warn:#ffb020; }
   * { box-sizing: border-box; }
   body { margin:0; font-family: -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; background:var(--bg); color:var(--fg); padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
   h1 { font-size: 18px; margin: 0 0 8px; }
+  h2 { font-size: 15px; margin: 0 0 6px; }
   .card { background:var(--card); border-radius:12px; padding:10px; margin-bottom:10px; }
   .stats { display:grid; grid-template-columns: repeat(4, 1fr); gap:6px; text-align:center; }
   .stats b { display:block; font-size:22px; font-variant-numeric: tabular-nums; }
@@ -19,20 +20,24 @@
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
   button { font: inherit; font-size:15px; border:0; border-radius:10px; padding:10px 14px; background:#333; color:var(--fg); }
   button.primary { background:var(--acc); color:#000; font-weight:600; }
+  button.big { width:100%; padding:16px; font-size:17px; background:var(--warn); color:#000; font-weight:600; }
   button:disabled { opacity:.4; }
   label { font-size:13px; color:var(--mut); }
   input[type=range] { flex:1; }
-  input[type=number] { width:80px; font:inherit; padding:6px; border-radius:8px; border:1px solid #444; background:#000; color:var(--fg); }
+  input[type=number] { width:76px; font:inherit; padding:6px; border-radius:8px; border:1px solid #444; background:#000; color:var(--fg); }
   select { font:inherit; padding:6px; border-radius:8px; background:#000; color:var(--fg); border:1px solid #444; }
   table { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric: tabular-nums; }
   th, td { padding:4px; border-bottom:1px solid #333; text-align:right; }
   th:first-child, td:first-child { text-align:left; }
+  td.bad { color:#ff6b6b; }
   #msg { font-size:13px; color:var(--warn); min-height:1em; }
   .hint { font-size:12px; color:var(--mut); line-height:1.5; }
+  .f { color:var(--acc); } .wc { color:var(--w); }
+  .result { font-size:14px; line-height:1.6; margin-top:6px; }
 </style>
 </head>
 <body>
-<h1>PDR 定位測試（步數 × 步長 × 方向）</h1>
+<h1>PDR 定位測試</h1>
 
 <div class="card">
   <div class="stats">
@@ -45,7 +50,7 @@
 
 <div class="card">
   <canvas id="map"></canvas>
-  <div class="hint">▲ 上方 = 按「開始」時手機朝向。格線 1 m（範圍大時 5 m）。</div>
+  <div class="hint"><span class="f">藍線＝固定步長</span>、<span class="wc">紫線＝Weinberg</span>，選中的那條是實線。黃點＝錨點間距測試的標記位置。▲ 上方＝按「開始」或「歸零」時手機朝向。</div>
 </div>
 
 <div class="card">
@@ -57,7 +62,15 @@
 </div>
 
 <div class="card">
-  <div class="row"><label>步長</label><input type="range" id="stepLen" min="0.4" max="1.0" step="0.01" value="0.70"><span id="stepLenV">0.70 m</span></div>
+  <h2>設定</h2>
+  <div class="row"><label>步長模式</label>
+    <select id="lenMode">
+      <option value="fixed">① 固定步長</option>
+      <option value="weinberg">② Weinberg（依每步晃動自動調整）</option>
+    </select>
+  </div>
+  <div class="row"><label>固定步長</label><input type="range" id="stepLen" min="0.4" max="1.0" step="0.01" value="0.70"><span id="stepLenV">0.70 m</span></div>
+  <div class="row"><label>Weinberg K</label><span id="kV">–</span></div>
   <div class="row"><label>數步門檻</label><input type="range" id="thr" min="0.2" max="3" step="0.05" value="0.6"><span id="thrV">0.60</span></div>
   <div class="row"><label>方向來源</label>
     <select id="headSrc">
@@ -66,39 +79,65 @@
     </select>
   </div>
   <canvas id="spark"></canvas>
-  <div class="hint">藍線＝加速度偏離基準的量，灰線＝基準（0），黃線＝門檻，綠點＝算到的一步。每一步都該有一個波峰越過黃線；漏步就把門檻調低，多算就調高。最近波峰高度：<b id="peakV">–</b></div>
+  <div class="hint">藍線＝加速度偏離基準的量，灰線＝基準，黃線＝門檻，綠點＝一步。最近波峰高度：<b id="peakV">–</b></div>
 </div>
 
 <div class="card">
+  <h2>③ 步長校正（錨點校正用同一套算法）</h2>
+  <div class="hint">按「歸零」→ 走完一段量好的距離 → 填距離 → 按校正。會同時算出①的步長和②的 K，存在這支手機上，下次打開還在。</div>
   <div class="row">
-    <label>實際距離 (m)</label><input type="number" id="truth" inputmode="decimal" placeholder="20">
+    <label>走過的實際距離 (m)</label><input type="number" id="calDist" inputmode="decimal" value="20">
+    <button id="btnCal" disabled>用剛剛這趟校正</button>
+  </div>
+  <div id="calResult" class="result hint"></div>
+</div>
+
+<div class="card">
+  <h2>錨點間距測試</h2>
+  <div class="hint">在<b>直走廊</b>每隔固定距離貼膠帶當標記。站在起點、手機朝走廊方向按「歸零」，開始走，每經過一個標記就按一下大按鈕（不用停下來）。看誤差在哪一段超過容許值，那就是錨點最遠能放的距離。</div>
+  <div class="row">
+    <label>標記間距 (m)</label><input type="number" id="markGap" inputmode="decimal" value="5">
+    <label>可容許誤差 (m)</label><input type="number" id="tol" inputmode="decimal" value="3">
+  </div>
+  <button id="btnMark" class="big" disabled>經過下一個標記</button>
+  <table style="margin-top:8px">
+    <thead><tr><th>實際距離</th><th>步數</th><th class="f">① 誤差</th><th class="wc">② 誤差</th></tr></thead>
+    <tbody id="marks"></tbody>
+  </table>
+  <div id="markResult" class="result"></div>
+</div>
+
+<div class="card">
+  <h2>記錄每一趟</h2>
+  <div class="row">
+    <label>實際直線距離 (m)</label><input type="number" id="truth" inputmode="decimal" placeholder="20">
     <button id="btnTrial" disabled>記錄這趟</button>
     <button id="btnCsv">匯出 CSV</button>
   </div>
   <table>
-    <thead><tr><th>#</th><th>步數</th><th>估計</th><th>實際</th><th>誤差</th><th>方向</th></tr></thead>
+    <thead><tr><th>#</th><th>步數</th><th>實際</th><th class="f">① 估計</th><th class="f">① 誤差</th><th class="wc">② 估計</th><th class="wc">② 誤差</th></tr></thead>
     <tbody id="trials"></tbody>
   </table>
-  <div class="hint">「估計」是終點離起點的直線距離。L 型路線請填起點到終點的直線距離（10 m＋10 m 填 14.14）。記錄後會自動歸零，可以直接走下一趟。</div>
+  <div class="hint">誤差＝估計直線距離 − 實際（正＝高估）。L 型（10 m＋10 m）實際填 14.14。記錄後自動歸零，錨點間距測試的結果也會一起存進 CSV。</div>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
 const DEG = Math.PI / 180;
+const store = JSON.parse(localStorage.getItem('pdr-cal') || '{}');
 
 // ---- 狀態 ----
 let running = false;
-let steps = 0, x = 0, y = 0, pathLen = 0;
-let track = [{x:0, y:0}];
-let stepLog = [];            // 每一步：時間、x、y、方向
+let K = store.K ?? 0.5;                 // Weinberg 常數
+let calibrated = store.K !== undefined;
+if (store.stepLen) $('stepLen').value = store.stepLen;
+let steps, F, W, track, stepLog, marks;  // F＝固定步長軌跡，W＝Weinberg 軌跡
 let trials = [];
-let heading = 0;             // 相對起點的方向（度，順時針）
-let compassRaw = null;       // 指南針讀數（度，順時針，北=0）
-let compassZero = null;
-let gyroHeading = 0;
-let grav = {x:0, y:0, z:9.8}; // 低通濾波後的重力方向
+let heading = 0, compassRaw = null, compassZero = null, gyroHeading = 0;
+let grav = {x:0, y:0, z:9.8};
 let smoothMag = 9.8, baseline = null, peak = 0, above = false, lastStepT = 0, lastMotionT = null;
-const spark = [];            // [mag, isStep]
+let winMax = -Infinity, winMin = Infinity, wAvg = null;  // 一步之內加速度的最大/最小
+const spark = [];
 let wakeLock = null;
 
 // ---- 感測器 ----
@@ -109,33 +148,33 @@ function onMotion(e) {
   const dt = lastMotionT === null ? 0 : (t - lastMotionT) / 1000;
   lastMotionT = t;
 
-  // 重力方向（重度低通）
   grav.x += 0.05 * (a.x - grav.x);
   grav.y += 0.05 * (a.y - grav.y);
   grav.z += 0.05 * (a.z - grav.z);
 
-  // 陀螺儀：把轉速投影到重力方向 → 繞垂直軸的轉速（不管手機怎麼拿都適用）
+  // 陀螺儀：轉速投影到重力方向 → 繞垂直軸的轉速
   const r = e.rotationRate;
   if (r && r.alpha !== null && dt > 0 && dt < 0.2) {
     const g = Math.hypot(grav.x, grav.y, grav.z) || 1;
-    // rotationRate: alpha 繞 z、beta 繞 x、gamma 繞 y（度/秒）
-    const yawRate = (r.beta * grav.x + r.gamma * grav.y + r.alpha * grav.z) / g; // 逆時針為正
+    const yawRate = (r.beta * grav.x + r.gamma * grav.y + r.alpha * grav.z) / g;
     gyroHeading = norm(gyroHeading - yawRate * dt);
   }
 
-  // 數步：用「平滑值 − 自動基準線」判斷，不受每支手機重力讀數偏差影響
+  // 數步：平滑值 − 自動基準線（已驗證 10 步記 10 步，不要改回固定門檻）
   const mag = Math.hypot(a.x, a.y, a.z);
   if (baseline === null) { baseline = mag; smoothMag = mag; }
-  smoothMag += 0.3 * (mag - smoothMag);   // 去掉高頻雜訊
-  baseline += 0.02 * (mag - baseline);    // 約 1 秒的平均 = 這支手機的「靜止值」
+  smoothMag += 0.3 * (mag - smoothMag);
+  baseline += 0.02 * (mag - baseline);
+  winMax = Math.max(winMax, smoothMag);
+  winMin = Math.min(winMin, smoothMag);
   const dyn = smoothMag - baseline;
-  const thr = +$('thr').value;
   let isStep = false;
-  if (!above && dyn > thr && t - lastStepT > 250) {
+  if (!above && dyn > +$('thr').value && t - lastStepT > 250) {
     above = true; lastStepT = t; isStep = true;
     if (running) takeStep();
+    winMax = -Infinity; winMin = Infinity;
   } else if (above && dyn < 0) {
-    above = false;                          // 回到基準線以下才能算下一步
+    above = false;
   }
   peak = Math.max(dyn, peak * 0.995);
   spark.push([dyn, isStep]);
@@ -143,11 +182,8 @@ function onMotion(e) {
 }
 
 function onOrient(e) {
-  if (typeof e.webkitCompassHeading === 'number') {
-    compassRaw = e.webkitCompassHeading;           // iOS：已是順時針、北=0
-  } else if (e.alpha !== null) {
-    compassRaw = norm(360 - e.alpha);              // Android：alpha 逆時針
-  }
+  if (typeof e.webkitCompassHeading === 'number') compassRaw = e.webkitCompassHeading;
+  else if (e.alpha !== null) compassRaw = norm(360 - e.alpha);
 }
 
 function currentHeading() {
@@ -160,23 +196,32 @@ function currentHeading() {
 }
 
 function takeStep() {
-  const L = +$('stepLen').value;
-  const th = heading * DEG;
-  x += L * Math.sin(th);
-  y += L * Math.cos(th);
-  steps++; pathLen += L;
-  track.push({x, y});
-  stepLog.push({t: Date.now(), x, y, heading});
+  // Weinberg：步長 = K × (一步內最大 − 最小加速度)^(1/4)
+  // 視窗是「上一步到這一步」，第一步沒有完整視窗，用平均值代替
+  let w;
+  if (steps === 0 || !isFinite(winMax - winMin)) w = wAvg ?? 1.3;
+  else {
+    w = Math.pow(Math.max(0, winMax - winMin), 0.25);
+    wAvg = wAvg === null ? w : wAvg * 0.9 + w * 0.1;
+  }
+  const Lf = +$('stepLen').value, Lw = K * w;
+  const th = heading * DEG, s = Math.sin(th), c = Math.cos(th);
+  F.x += Lf * s; F.y += Lf * c; F.path += Lf;
+  W.x += Lw * s; W.y += Lw * c; W.path += Lw;
+  steps++;
+  track.push({fx: F.x, fy: F.y, wx: W.x, wy: W.y});
+  stepLog.push({t: Date.now(), heading, w, Lf, Lw, fx: F.x, fy: F.y, wx: W.x, wy: W.y});
 }
 
 function norm(d) { return ((d % 360) + 360) % 360; }
+const useW = () => $('lenMode').value === 'weinberg';
+const cur = () => useW() ? W : F;
 
 // ---- 開始 / 歸零 ----
 $('btnStart').onclick = async () => {
   $('msg').textContent = '';
   if (!window.isSecureContext) { $('msg').textContent = '要用 HTTPS 開這個網頁才讀得到感測器。'; return; }
   try {
-    // iOS 13+ 要在按鈕事件裡要權限
     if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
       const p1 = await DeviceMotionEvent.requestPermission();
       const p2 = await DeviceOrientationEvent.requestPermission();
@@ -187,50 +232,95 @@ $('btnStart').onclick = async () => {
   window.addEventListener('devicemotion', onMotion);
   if ('ondeviceorientationabsolute' in window) window.addEventListener('deviceorientationabsolute', onOrient);
   else window.addEventListener('deviceorientation', onOrient);
-
-  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+  // 不等螢幕常亮的結果：有些瀏覽器這個請求會一直不回應
+  navigator.wakeLock?.request('screen').then(l => wakeLock = l).catch(() => {});
 
   running = true;
   reset();
-  $('btnStart').disabled = true;
-  $('btnReset').disabled = false;
-  $('btnTrial').disabled = false;
+  for (const id of ['btnStart']) $(id).disabled = true;
+  for (const id of ['btnReset', 'btnTrial', 'btnCal', 'btnMark']) $(id).disabled = false;
   setTimeout(() => { if (lastMotionT === null) $('msg').textContent = '2 秒內沒收到感測器資料：這支手機或瀏覽器可能不支援。'; }, 2000);
 };
 
 function reset() {
-  steps = 0; x = 0; y = 0; pathLen = 0;
-  track = [{x:0, y:0}];
-  stepLog = [];
+  steps = 0;
+  F = {x:0, y:0, path:0}; W = {x:0, y:0, path:0};
+  track = [{fx:0, fy:0, wx:0, wy:0}];
+  stepLog = []; marks = [];
   gyroHeading = 0; compassZero = null;
+  winMax = -Infinity; winMin = Infinity;
+  renderMarks();
 }
+reset();
 $('btnReset').onclick = reset;
 $('headSrc').onchange = reset;
+
+// ---- ③ 校正 ----
+$('btnCal').onclick = () => {
+  const d = parseFloat($('calDist').value);
+  if (!(d > 0) || steps < 5) { $('calResult').textContent = '至少要走 5 步以上、填好距離再按。'; return; }
+  const sumW = stepLog.reduce((s, p) => s + p.w, 0);
+  const newL = d / steps, newK = d / sumW;
+  const before = `校正前：① 算出 ${F.path.toFixed(1)} m、② 算出 ${W.path.toFixed(1)} m`;
+  $('stepLen').value = newL.toFixed(2);
+  K = newK; calibrated = true;
+  localStorage.setItem('pdr-cal', JSON.stringify({stepLen: +newL.toFixed(2), K}));
+  $('calResult').innerHTML = `${before}（實際 ${d} m，${steps} 步）<br>✅ ① 步長 = <b>${newL.toFixed(3)} m</b>　② K = <b>${newK.toFixed(3)}</b>`;
+  reset();
+};
+
+// ---- 錨點間距測試 ----
+$('btnMark').onclick = () => {
+  const gap = parseFloat($('markGap').value) || 5;
+  const dist = (marks.length + 1) * gap;
+  // 直走廊：真實位置 = 起點正前方 dist 公尺
+  marks.push({dist, steps, ef: Math.hypot(F.x, F.y - dist), ew: Math.hypot(W.x, W.y - dist), fx: F.x, fy: F.y, wx: W.x, wy: W.y});
+  renderMarks();
+};
+
+function renderMarks() {
+  const tol = parseFloat($('tol').value) || 3;
+  $('marks').innerHTML = marks.map(m =>
+    `<tr><td>${m.dist} m</td><td>${m.steps}</td><td class="${m.ef > tol ? 'bad' : ''}">${m.ef.toFixed(2)}</td><td class="${m.ew > tol ? 'bad' : ''}">${m.ew.toFixed(2)}</td></tr>`).join('');
+  if (!marks.length) { $('markResult').innerHTML = ''; return; }
+  const verdict = (key, name, cls) => {
+    const i = marks.findIndex(m => m[key] > tol);
+    if (i === -1) return `<span class="${cls}">${name}</span>：走到 ${marks.at(-1).dist} m 誤差都在 ${tol} m 內，可以再走遠一點。`;
+    const ok = i === 0 ? 0 : marks[i - 1].dist;
+    return `<span class="${cls}">${name}</span>：${marks[i].dist} m 時超過 ${tol} m → 錨點間距建議 <b>≤ ${ok} m</b>`;
+  };
+  $('markResult').innerHTML = verdict('ef', '① 固定步長', 'f') + '<br>' + verdict('ew', '② Weinberg', 'wc');
+}
+$('tol').oninput = renderMarks;
 
 // ---- 記錄每一趟 ----
 $('btnTrial').onclick = () => {
   const truth = parseFloat($('truth').value);
-  const est = Math.hypot(x, y);
-  trials.push({n: trials.length + 1, steps, est, truth: isNaN(truth) ? null : truth,
-    path: pathLen, x, y, stepLen: +$('stepLen').value, thr: +$('thr').value, src: $('headSrc').value,
-    endHeading: heading, log: stepLog.slice()});
+  trials.push({n: trials.length + 1, steps, truth: isNaN(truth) ? null : truth,
+    ef: Math.hypot(F.x, F.y), ew: Math.hypot(W.x, W.y), F: {...F}, W: {...W},
+    stepLen: +$('stepLen').value, K, thr: +$('thr').value, src: $('headSrc').value, mode: $('lenMode').value,
+    endHeading: heading, log: stepLog.slice(), marks: marks.slice()});
   renderTrials();
   reset();
 };
 
 function renderTrials() {
-  $('trials').innerHTML = trials.map(t => {
-    const err = t.truth === null ? '–' : (t.est - t.truth).toFixed(2);
-    return `<tr><td>${t.n}</td><td>${t.steps}</td><td>${t.est.toFixed(2)}</td><td>${t.truth ?? '–'}</td><td>${err}</td><td>${t.src === 'gyro' ? '陀螺儀' : '指南針'}</td></tr>`;
-  }).join('');
+  const e = (est, t) => t.truth === null ? '–' : (est - t.truth).toFixed(2);
+  $('trials').innerHTML = trials.map(t =>
+    `<tr><td>${t.n}</td><td>${t.steps}</td><td>${t.truth ?? '–'}</td><td>${t.ef.toFixed(2)}</td><td>${e(t.ef, t)}</td><td>${t.ew.toFixed(2)}</td><td>${e(t.ew, t)}</td></tr>`).join('');
 }
 
 $('btnCsv').onclick = () => {
-  const rows = ['trial,steps,est_m,truth_m,err_m,path_m,end_x,end_y,end_heading,step_len,threshold,heading_src'];
-  trials.forEach(t => rows.push([t.n, t.steps, t.est.toFixed(3), t.truth ?? '', t.truth === null ? '' : (t.est - t.truth).toFixed(3),
-    t.path.toFixed(2), t.x.toFixed(3), t.y.toFixed(3), t.endHeading.toFixed(1), t.stepLen, t.thr, t.src].join(',')));
-  rows.push('', 'trial,step,time_ms,x,y,heading');
-  trials.forEach(t => t.log.forEach((s, i) => rows.push([t.n, i + 1, s.t, s.x.toFixed(3), s.y.toFixed(3), s.heading.toFixed(1)].join(','))));
+  const rows = ['# trials', 'trial,steps,truth_m,fixed_est_m,fixed_err_m,weinberg_est_m,weinberg_err_m,fixed_path_m,weinberg_path_m,step_len,K,threshold,heading_src,end_heading'];
+  trials.forEach(t => rows.push([t.n, t.steps, t.truth ?? '', t.ef.toFixed(3), t.truth === null ? '' : (t.ef - t.truth).toFixed(3),
+    t.ew.toFixed(3), t.truth === null ? '' : (t.ew - t.truth).toFixed(3), t.F.path.toFixed(2), t.W.path.toFixed(2),
+    t.stepLen, t.K.toFixed(4), t.thr, t.src, t.endHeading.toFixed(1)].join(',')));
+  rows.push('', '# anchor spacing test', 'trial,true_dist_m,steps,fixed_err_m,weinberg_err_m,fixed_x,fixed_y,weinberg_x,weinberg_y');
+  trials.forEach(t => t.marks.forEach(m => rows.push([t.n, m.dist, m.steps, m.ef.toFixed(3), m.ew.toFixed(3),
+    m.fx.toFixed(3), m.fy.toFixed(3), m.wx.toFixed(3), m.wy.toFixed(3)].join(','))));
+  rows.push('', '# steps', 'trial,step,time_ms,heading,weinberg_w,fixed_len,weinberg_len,fixed_x,fixed_y,weinberg_x,weinberg_y');
+  trials.forEach(t => t.log.forEach((s, i) => rows.push([t.n, i + 1, s.t, s.heading.toFixed(1), s.w.toFixed(4), s.Lf.toFixed(3), s.Lw.toFixed(3),
+    s.fx.toFixed(3), s.fy.toFixed(3), s.wx.toFixed(3), s.wy.toFixed(3)].join(','))));
   const blob = new Blob(['﻿' + rows.join('\n')], {type: 'text/csv'});
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -240,6 +330,7 @@ $('btnCsv').onclick = () => {
 
 $('stepLen').oninput = () => $('stepLenV').textContent = (+$('stepLen').value).toFixed(2) + ' m';
 $('thr').oninput = () => $('thrV').textContent = (+$('thr').value).toFixed(2);
+$('stepLen').oninput();
 
 // ---- 畫圖 ----
 function fitCanvas(c) {
@@ -254,8 +345,12 @@ function fitCanvas(c) {
 function drawMap() {
   const [ctx, w, h] = fitCanvas($('map'));
   ctx.clearRect(0, 0, w, h);
+  const gap = parseFloat($('markGap').value) || 5;
+  const pts = [];
+  track.forEach(p => pts.push([p.fx, p.fy], [p.wx, p.wy]));
+  marks.forEach(m => pts.push([0, m.dist]));
   let minX = -5, maxX = 5, minY = -2, maxY = 8;
-  for (const p of track) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); }
+  for (const [px, py] of pts) { minX = Math.min(minX, px); maxX = Math.max(maxX, px); minY = Math.min(minY, py); maxY = Math.max(maxY, py); }
   const span = Math.max(maxX - minX, maxY - minY) + 2;
   const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
   const s = Math.min(w, h) / span;
@@ -268,15 +363,24 @@ function drawMap() {
   for (let g = Math.floor((cy - span) / grid) * grid; g <= cy + span; g += grid) { ctx.moveTo(0, Y(g)); ctx.lineTo(w, Y(g)); }
   ctx.stroke();
 
-  ctx.strokeStyle = '#4da3ff'; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.beginPath();
-  track.forEach((p, i) => i ? ctx.lineTo(X(p.x), Y(p.y)) : ctx.moveTo(X(p.x), Y(p.y)));
-  ctx.stroke();
+  ctx.fillStyle = '#ffb020';
+  marks.forEach(m => { ctx.beginPath(); ctx.arc(X(0), Y(m.dist), 5, 0, 7); ctx.fill(); });
+
+  const line = (kx, ky, color, active) => {
+    ctx.strokeStyle = color; ctx.lineWidth = active ? 3 : 1.5; ctx.setLineDash(active ? [] : [5, 5]);
+    ctx.lineJoin = 'round'; ctx.beginPath();
+    track.forEach((p, i) => i ? ctx.lineTo(X(p[kx]), Y(p[ky])) : ctx.moveTo(X(p[kx]), Y(p[ky])));
+    ctx.stroke(); ctx.setLineDash([]);
+  };
+  // 沒選中的先畫（虛線），選中的畫在上面（實線）
+  if (useW()) { line('fx', 'fy', '#4da3ff', false); line('wx', 'wy', '#c58cff', true); }
+  else { line('wx', 'wy', '#c58cff', false); line('fx', 'fy', '#4da3ff', true); }
 
   ctx.fillStyle = '#3ccf6e'; ctx.beginPath(); ctx.arc(X(0), Y(0), 6, 0, 7); ctx.fill();
 
-  // 目前位置＋朝向箭頭
+  const p = cur();
   ctx.save();
-  ctx.translate(X(x), Y(y));
+  ctx.translate(X(p.x), Y(p.y));
   ctx.rotate(heading * DEG);
   ctx.fillStyle = '#fff'; ctx.beginPath();
   ctx.moveTo(0, -14); ctx.lineTo(8, 8); ctx.lineTo(0, 3); ctx.lineTo(-8, 8); ctx.closePath(); ctx.fill();
@@ -289,22 +393,24 @@ function drawSpark() {
   const lo = -3, hi = 4;
   const Y = v => h - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo) * h;
   const thr = +$('thr').value;
-  ctx.strokeStyle = '#555'; ctx.beginPath(); ctx.moveTo(0, Y(0)); ctx.lineTo(w, Y(0)); ctx.stroke();
-  $('peakV').textContent = peak.toFixed(2);
+  ctx.strokeStyle = '#555'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, Y(0)); ctx.lineTo(w, Y(0)); ctx.stroke();
   ctx.strokeStyle = '#ffb020'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(0, Y(thr)); ctx.lineTo(w, Y(thr)); ctx.stroke(); ctx.setLineDash([]);
   ctx.strokeStyle = '#4da3ff'; ctx.lineWidth = 1.5; ctx.beginPath();
   spark.forEach(([v], i) => { const px = i / 300 * w; i ? ctx.lineTo(px, Y(v)) : ctx.moveTo(px, Y(v)); });
   ctx.stroke();
   ctx.fillStyle = '#3ccf6e';
   spark.forEach(([v, st], i) => { if (st) { ctx.beginPath(); ctx.arc(i / 300 * w, Y(v), 3, 0, 7); ctx.fill(); } });
+  $('peakV').textContent = peak.toFixed(2);
 }
 
 function loop() {
   if (running) heading = currentHeading();
+  const p = cur();
   $('sSteps').textContent = steps;
-  $('sDisp').textContent = Math.hypot(x, y).toFixed(1);
-  $('sPath').textContent = pathLen.toFixed(1);
+  $('sDisp').textContent = Math.hypot(p.x, p.y).toFixed(1);
+  $('sPath').textContent = p.path.toFixed(1);
   $('sHead').textContent = running ? Math.round(heading) : '–';
+  $('kV').textContent = K.toFixed(3) + (calibrated ?'（已校正）' : '（預設，尚未校正）');
   drawMap(); drawSpark();
   requestAnimationFrame(loop);
 }
