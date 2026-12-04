@@ -58,7 +58,7 @@
 
 <div class="card">
   <div class="row"><label>步長</label><input type="range" id="stepLen" min="0.4" max="1.0" step="0.01" value="0.70"><span id="stepLenV">0.70 m</span></div>
-  <div class="row"><label>數步門檻</label><input type="range" id="thr" min="10.2" max="14" step="0.1" value="11.2"><span id="thrV">11.2</span></div>
+  <div class="row"><label>數步門檻</label><input type="range" id="thr" min="0.2" max="3" step="0.05" value="0.6"><span id="thrV">0.60</span></div>
   <div class="row"><label>方向來源</label>
     <select id="headSrc">
       <option value="gyro">陀螺儀積分（不受鋼構干擾，會慢慢飄）</option>
@@ -66,7 +66,7 @@
     </select>
   </div>
   <canvas id="spark"></canvas>
-  <div class="hint">藍線＝加速度大小（已平滑），黃線＝門檻，綠點＝算到的一步。每一步都該有一個波峰越過黃線；漏步就把門檻調低，多算就調高。</div>
+  <div class="hint">藍線＝加速度偏離基準的量，灰線＝基準（0），黃線＝門檻，綠點＝算到的一步。每一步都該有一個波峰越過黃線；漏步就把門檻調低，多算就調高。最近波峰高度：<b id="peakV">–</b></div>
 </div>
 
 <div class="card">
@@ -97,7 +97,7 @@ let compassRaw = null;       // 指南針讀數（度，順時針，北=0）
 let compassZero = null;
 let gyroHeading = 0;
 let grav = {x:0, y:0, z:9.8}; // 低通濾波後的重力方向
-let smoothMag = 9.8, above = false, lastStepT = 0, lastMotionT = null;
+let smoothMag = 9.8, baseline = null, peak = 0, above = false, lastStepT = 0, lastMotionT = null;
 const spark = [];            // [mag, isStep]
 let wakeLock = null;
 
@@ -123,18 +123,22 @@ function onMotion(e) {
     gyroHeading = norm(gyroHeading - yawRate * dt);
   }
 
-  // 數步：平滑後的加速度大小越過門檻（遲滯 + 最短間隔）
+  // 數步：用「平滑值 − 自動基準線」判斷，不受每支手機重力讀數偏差影響
   const mag = Math.hypot(a.x, a.y, a.z);
-  smoothMag += 0.25 * (mag - smoothMag);
+  if (baseline === null) { baseline = mag; smoothMag = mag; }
+  smoothMag += 0.3 * (mag - smoothMag);   // 去掉高頻雜訊
+  baseline += 0.02 * (mag - baseline);    // 約 1 秒的平均 = 這支手機的「靜止值」
+  const dyn = smoothMag - baseline;
   const thr = +$('thr').value;
   let isStep = false;
-  if (!above && smoothMag > thr && t - lastStepT > 300) {
+  if (!above && dyn > thr && t - lastStepT > 250) {
     above = true; lastStepT = t; isStep = true;
     if (running) takeStep();
-  } else if (above && smoothMag < 10.0) {
-    above = false;
+  } else if (above && dyn < 0) {
+    above = false;                          // 回到基準線以下才能算下一步
   }
-  spark.push([smoothMag, isStep]);
+  peak = Math.max(dyn, peak * 0.995);
+  spark.push([dyn, isStep]);
   if (spark.length > 300) spark.shift();
 }
 
@@ -235,7 +239,7 @@ $('btnCsv').onclick = () => {
 };
 
 $('stepLen').oninput = () => $('stepLenV').textContent = (+$('stepLen').value).toFixed(2) + ' m';
-$('thr').oninput = () => $('thrV').textContent = (+$('thr').value).toFixed(1);
+$('thr').oninput = () => $('thrV').textContent = (+$('thr').value).toFixed(2);
 
 // ---- 畫圖 ----
 function fitCanvas(c) {
@@ -282,9 +286,11 @@ function drawMap() {
 function drawSpark() {
   const [ctx, w, h] = fitCanvas($('spark'));
   ctx.clearRect(0, 0, w, h);
-  const lo = 7, hi = 16;
+  const lo = -3, hi = 4;
   const Y = v => h - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo) * h;
   const thr = +$('thr').value;
+  ctx.strokeStyle = '#555'; ctx.beginPath(); ctx.moveTo(0, Y(0)); ctx.lineTo(w, Y(0)); ctx.stroke();
+  $('peakV').textContent = peak.toFixed(2);
   ctx.strokeStyle = '#ffb020'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(0, Y(thr)); ctx.lineTo(w, Y(thr)); ctx.stroke(); ctx.setLineDash([]);
   ctx.strokeStyle = '#4da3ff'; ctx.lineWidth = 1.5; ctx.beginPath();
   spark.forEach(([v], i) => { const px = i / 300 * w; i ? ctx.lineTo(px, Y(v)) : ctx.moveTo(px, Y(v)); });
