@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PDR 定位測試</title>
+<style>
+  :root { color-scheme: dark; --bg:#111; --card:#1c1c1e; --fg:#eee; --mut:#999; --acc:#4da3ff; --ok:#3ccf6e; --warn:#ffb020; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; background:var(--bg); color:var(--fg); padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  .card { background:var(--card); border-radius:12px; padding:10px; margin-bottom:10px; }
+  .stats { display:grid; grid-template-columns: repeat(4, 1fr); gap:6px; text-align:center; }
+  .stats b { display:block; font-size:22px; font-variant-numeric: tabular-nums; }
+  .stats span { font-size:11px; color:var(--mut); }
+  canvas { width:100%; display:block; border-radius:8px; background:#000; touch-action:none; }
+  #map { aspect-ratio: 1 / 1; }
+  #spark { height:70px; margin-top:6px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  button { font: inherit; font-size:15px; border:0; border-radius:10px; padding:10px 14px; background:#333; color:var(--fg); }
+  button.primary { background:var(--acc); color:#000; font-weight:600; }
+  button:disabled { opacity:.4; }
+  label { font-size:13px; color:var(--mut); }
+  input[type=range] { flex:1; }
+  input[type=number] { width:80px; font:inherit; padding:6px; border-radius:8px; border:1px solid #444; background:#000; color:var(--fg); }
+  select { font:inherit; padding:6px; border-radius:8px; background:#000; color:var(--fg); border:1px solid #444; }
+  table { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric: tabular-nums; }
+  th, td { padding:4px; border-bottom:1px solid #333; text-align:right; }
+  th:first-child, td:first-child { text-align:left; }
+  #msg { font-size:13px; color:var(--warn); min-height:1em; }
+  .hint { font-size:12px; color:var(--mut); line-height:1.5; }
+</style>
+</head>
+<body>
+<h1>PDR 定位測試（步數 × 步長 × 方向）</h1>
+
+<div class="card">
+  <div class="stats">
+    <div><b id="sSteps">0</b><span>步數</span></div>
+    <div><b id="sDisp">0.0</b><span>離起點 (m)</span></div>
+    <div><b id="sPath">0.0</b><span>走過 (m)</span></div>
+    <div><b id="sHead">–</b><span>方向 (°)</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <canvas id="map"></canvas>
+  <div class="hint">▲ 上方 = 按「開始」時手機朝向。格線 1 m（範圍大時 5 m）。</div>
+</div>
+
+<div class="card">
+  <div class="row">
+    <button id="btnStart" class="primary">開始</button>
+    <button id="btnReset" disabled>歸零</button>
+  </div>
+  <div id="msg"></div>
+</div>
+
+<div class="card">
+  <div class="row"><label>步長</label><input type="range" id="stepLen" min="0.4" max="1.0" step="0.01" value="0.70"><span id="stepLenV">0.70 m</span></div>
+  <div class="row"><label>數步門檻</label><input type="range" id="thr" min="10.2" max="14" step="0.1" value="11.2"><span id="thrV">11.2</span></div>
+  <div class="row"><label>方向來源</label>
+    <select id="headSrc">
+      <option value="gyro">陀螺儀積分（不受鋼構干擾，會慢慢飄）</option>
+      <option value="compass">指南針（不會飄，但怕金屬干擾）</option>
+    </select>
+  </div>
+  <canvas id="spark"></canvas>
+  <div class="hint">藍線＝加速度大小（已平滑），黃線＝門檻，綠點＝算到的一步。每一步都該有一個波峰越過黃線；漏步就把門檻調低，多算就調高。</div>
+</div>
+
+<div class="card">
+  <div class="row">
+    <label>實際距離 (m)</label><input type="number" id="truth" inputmode="decimal" placeholder="20">
+    <button id="btnTrial" disabled>記錄這趟</button>
+    <button id="btnCsv">匯出 CSV</button>
+  </div>
+  <table>
+    <thead><tr><th>#</th><th>步數</th><th>估計</th><th>實際</th><th>誤差</th><th>方向</th></tr></thead>
+    <tbody id="trials"></tbody>
+  </table>
+  <div class="hint">「估計」是終點離起點的直線距離。L 型路線請填起點到終點的直線距離（10 m＋10 m 填 14.14）。記錄後會自動歸零，可以直接走下一趟。</div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const DEG = Math.PI / 180;
+
+// ---- 狀態 ----
+let running = false;
+let steps = 0, x = 0, y = 0, pathLen = 0;
+let track = [{x:0, y:0}];
+let stepLog = [];            // 每一步：時間、x、y、方向
+let trials = [];
+let heading = 0;             // 相對起點的方向（度，順時針）
+let compassRaw = null;       // 指南針讀數（度，順時針，北=0）
+let compassZero = null;
+let gyroHeading = 0;
+let grav = {x:0, y:0, z:9.8}; // 低通濾波後的重力方向
+let smoothMag = 9.8, above = false, lastStepT = 0, lastMotionT = null;
+const spark = [];            // [mag, isStep]
+let wakeLock = null;
+
+// ---- 感測器 ----
+function onMotion(e) {
+  const a = e.accelerationIncludingGravity;
+  if (!a || a.x === null) return;
+  const t = e.timeStamp;
+  const dt = lastMotionT === null ? 0 : (t - lastMotionT) / 1000;
+  lastMotionT = t;
+
+  // 重力方向（重度低通）
+  grav.x += 0.05 * (a.x - grav.x);
+  grav.y += 0.05 * (a.y - grav.y);
+  grav.z += 0.05 * (a.z - grav.z);
+
+  // 陀螺儀：把轉速投影到重力方向 → 繞垂直軸的轉速（不管手機怎麼拿都適用）
+  const r = e.rotationRate;
+  if (r && r.alpha !== null && dt > 0 && dt < 0.2) {
+    const g = Math.hypot(grav.x, grav.y, grav.z) || 1;
+    // rotationRate: alpha 繞 z、beta 繞 x、gamma 繞 y（度/秒）
+    const yawRate = (r.beta * grav.x + r.gamma * grav.y + r.alpha * grav.z) / g; // 逆時針為正
+    gyroHeading = norm(gyroHeading - yawRate * dt);
+  }
+
+  // 數步：平滑後的加速度大小越過門檻（遲滯 + 最短間隔）
+  const mag = Math.hypot(a.x, a.y, a.z);
+  smoothMag += 0.25 * (mag - smoothMag);
+  const thr = +$('thr').value;
+  let isStep = false;
+  if (!above && smoothMag > thr && t - lastStepT > 300) {
+    above = true; lastStepT = t; isStep = true;
+    if (running) takeStep();
+  } else if (above && smoothMag < 10.0) {
+    above = false;
+  }
+  spark.push([smoothMag, isStep]);
+  if (spark.length > 300) spark.shift();
+}
+
+function onOrient(e) {
+  if (typeof e.webkitCompassHeading === 'number') {
+    compassRaw = e.webkitCompassHeading;           // iOS：已是順時針、北=0
+  } else if (e.alpha !== null) {
+    compassRaw = norm(360 - e.alpha);              // Android：alpha 逆時針
+  }
+}
+
+function currentHeading() {
+  if ($('headSrc').value === 'compass') {
+    if (compassRaw === null) return 0;
+    if (compassZero === null) compassZero = compassRaw;
+    return norm(compassRaw - compassZero);
+  }
+  return gyroHeading;
+}
+
+function takeStep() {
+  const L = +$('stepLen').value;
+  const th = heading * DEG;
+  x += L * Math.sin(th);
+  y += L * Math.cos(th);
+  steps++; pathLen += L;
+  track.push({x, y});
+  stepLog.push({t: Date.now(), x, y, heading});
+}
+
+function norm(d) { return ((d % 360) + 360) % 360; }
+
+// ---- 開始 / 歸零 ----
+$('btnStart').onclick = async () => {
+  $('msg').textContent = '';
+  if (!window.isSecureContext) { $('msg').textContent = '要用 HTTPS 開這個網頁才讀得到感測器。'; return; }
+  try {
+    // iOS 13+ 要在按鈕事件裡要權限
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      const p1 = await DeviceMotionEvent.requestPermission();
+      const p2 = await DeviceOrientationEvent.requestPermission();
+      if (p1 !== 'granted' || p2 !== 'granted') { $('msg').textContent = '沒有拿到動作感測器權限。到 Safari 設定重新允許後再試。'; return; }
+    }
+  } catch (err) { $('msg').textContent = '要求權限失敗：' + err.message; return; }
+
+  window.addEventListener('devicemotion', onMotion);
+  if ('ondeviceorientationabsolute' in window) window.addEventListener('deviceorientationabsolute', onOrient);
+  else window.addEventListener('deviceorientation', onOrient);
+
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+
+  running = true;
+  reset();
+  $('btnStart').disabled = true;
+  $('btnReset').disabled = false;
+  $('btnTrial').disabled = false;
+  setTimeout(() => { if (lastMotionT === null) $('msg').textContent = '2 秒內沒收到感測器資料：這支手機或瀏覽器可能不支援。'; }, 2000);
+};
+
+function reset() {
+  steps = 0; x = 0; y = 0; pathLen = 0;
+  track = [{x:0, y:0}];
+  stepLog = [];
+  gyroHeading = 0; compassZero = null;
+}
+$('btnReset').onclick = reset;
+$('headSrc').onchange = reset;
+
+// ---- 記錄每一趟 ----
+$('btnTrial').onclick = () => {
+  const truth = parseFloat($('truth').value);
+  const est = Math.hypot(x, y);
+  trials.push({n: trials.length + 1, steps, est, truth: isNaN(truth) ? null : truth,
+    path: pathLen, x, y, stepLen: +$('stepLen').value, thr: +$('thr').value, src: $('headSrc').value,
+    endHeading: heading, log: stepLog.slice()});
+  renderTrials();
+  reset();
+};
+
+function renderTrials() {
+  $('trials').innerHTML = trials.map(t => {
+    const err = t.truth === null ? '–' : (t.est - t.truth).toFixed(2);
+    return `<tr><td>${t.n}</td><td>${t.steps}</td><td>${t.est.toFixed(2)}</td><td>${t.truth ?? '–'}</td><td>${err}</td><td>${t.src === 'gyro' ? '陀螺儀' : '指南針'}</td></tr>`;
+  }).join('');
+}
+
+$('btnCsv').onclick = () => {
+  const rows = ['trial,steps,est_m,truth_m,err_m,path_m,end_x,end_y,end_heading,step_len,threshold,heading_src'];
+  trials.forEach(t => rows.push([t.n, t.steps, t.est.toFixed(3), t.truth ?? '', t.truth === null ? '' : (t.est - t.truth).toFixed(3),
+    t.path.toFixed(2), t.x.toFixed(3), t.y.toFixed(3), t.endHeading.toFixed(1), t.stepLen, t.thr, t.src].join(',')));
+  rows.push('', 'trial,step,time_ms,x,y,heading');
+  trials.forEach(t => t.log.forEach((s, i) => rows.push([t.n, i + 1, s.t, s.x.toFixed(3), s.y.toFixed(3), s.heading.toFixed(1)].join(','))));
+  const blob = new Blob(['﻿' + rows.join('\n')], {type: 'text/csv'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `pdr-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`;
+  a.click();
+};
+
+$('stepLen').oninput = () => $('stepLenV').textContent = (+$('stepLen').value).toFixed(2) + ' m';
+$('thr').oninput = () => $('thrV').textContent = (+$('thr').value).toFixed(1);
+
+// ---- 畫圖 ----
+function fitCanvas(c) {
+  const dpr = devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== w * dpr || c.height !== h * dpr) { c.width = w * dpr; c.height = h * dpr; }
+  const ctx = c.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return [ctx, w, h];
+}
+
+function drawMap() {
+  const [ctx, w, h] = fitCanvas($('map'));
+  ctx.clearRect(0, 0, w, h);
+  let minX = -5, maxX = 5, minY = -2, maxY = 8;
+  for (const p of track) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); }
+  const span = Math.max(maxX - minX, maxY - minY) + 2;
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+  const s = Math.min(w, h) / span;
+  const X = px => w / 2 + (px - cx) * s;
+  const Y = py => h / 2 - (py - cy) * s;
+
+  const grid = span > 30 ? 5 : 1;
+  ctx.strokeStyle = '#222'; ctx.lineWidth = 1; ctx.beginPath();
+  for (let g = Math.floor((cx - span) / grid) * grid; g <= cx + span; g += grid) { ctx.moveTo(X(g), 0); ctx.lineTo(X(g), h); }
+  for (let g = Math.floor((cy - span) / grid) * grid; g <= cy + span; g += grid) { ctx.moveTo(0, Y(g)); ctx.lineTo(w, Y(g)); }
+  ctx.stroke();
+
+  ctx.strokeStyle = '#4da3ff'; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.beginPath();
+  track.forEach((p, i) => i ? ctx.lineTo(X(p.x), Y(p.y)) : ctx.moveTo(X(p.x), Y(p.y)));
+  ctx.stroke();
+
+  ctx.fillStyle = '#3ccf6e'; ctx.beginPath(); ctx.arc(X(0), Y(0), 6, 0, 7); ctx.fill();
+
+  // 目前位置＋朝向箭頭
+  ctx.save();
+  ctx.translate(X(x), Y(y));
+  ctx.rotate(heading * DEG);
+  ctx.fillStyle = '#fff'; ctx.beginPath();
+  ctx.moveTo(0, -14); ctx.lineTo(8, 8); ctx.lineTo(0, 3); ctx.lineTo(-8, 8); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+function drawSpark() {
+  const [ctx, w, h] = fitCanvas($('spark'));
+  ctx.clearRect(0, 0, w, h);
+  const lo = 7, hi = 16;
+  const Y = v => h - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo) * h;
+  const thr = +$('thr').value;
+  ctx.strokeStyle = '#ffb020'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(0, Y(thr)); ctx.lineTo(w, Y(thr)); ctx.stroke(); ctx.setLineDash([]);
+  ctx.strokeStyle = '#4da3ff'; ctx.lineWidth = 1.5; ctx.beginPath();
+  spark.forEach(([v], i) => { const px = i / 300 * w; i ? ctx.lineTo(px, Y(v)) : ctx.moveTo(px, Y(v)); });
+  ctx.stroke();
+  ctx.fillStyle = '#3ccf6e';
+  spark.forEach(([v, st], i) => { if (st) { ctx.beginPath(); ctx.arc(i / 300 * w, Y(v), 3, 0, 7); ctx.fill(); } });
+}
+
+function loop() {
+  if (running) heading = currentHeading();
+  $('sSteps').textContent = steps;
+  $('sDisp').textContent = Math.hypot(x, y).toFixed(1);
+  $('sPath').textContent = pathLen.toFixed(1);
+  $('sHead').textContent = running ? Math.round(heading) : '–';
+  drawMap(); drawSpark();
+  requestAnimationFrame(loop);
+}
+loop();
+
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && running && (!wakeLock || wakeLock.released)) {
+    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+  }
+});
+</script>
+</body>
+</html>
