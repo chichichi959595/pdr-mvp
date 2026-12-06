@@ -69,6 +69,7 @@
       <option value="weinberg">② Weinberg（依每步晃動自動調整）</option>
     </select>
   </div>
+  <div class="row"><label>身高 (cm)</label><input type="number" id="height" inputmode="decimal" placeholder="可略過"><span id="heightHint" class="hint"></span></div>
   <div class="row"><label>固定步長</label><input type="range" id="stepLen" min="0.4" max="1.0" step="0.01" value="0.70"><span id="stepLenV">0.70 m</span></div>
   <div class="row"><label>Weinberg K</label><span id="kV">–</span></div>
   <div class="row"><label>數步門檻</label><input type="range" id="thr" min="0.2" max="3" step="0.05" value="0.6"><span id="thrV">0.60</span></div>
@@ -88,6 +89,7 @@
   <div class="row">
     <label>走過的實際距離 (m)</label><input type="number" id="calDist" inputmode="decimal" value="20">
     <button id="btnCal" disabled>用剛剛這趟校正</button>
+    <button id="btnUncal">清除校正（改回用身高估計）</button>
   </div>
   <div id="calResult" class="result hint"></div>
 </div>
@@ -128,9 +130,25 @@ const store = JSON.parse(localStorage.getItem('pdr-cal') || '{}');
 
 // ---- 狀態 ----
 let running = false;
-let K = store.K ?? 0.5;                 // Weinberg 常數
+// 還沒校正時，用身高估起始步長：步長 ≈ 0.40 × 身高
+// 研究：一般走路約 0.41–0.45 × 身高；室內邊走邊看手機步伐較小，取偏低的 0.40（待實測驗證）
+const STEP_RATIO = 0.40, DEFAULT_HEIGHT = 165, W_TYPICAL = 1.3;  // W_TYPICAL＝Weinberg 每步 (max−min)^¼ 的典型值
 let calibrated = store.K !== undefined;
+let K = store.K ?? 0.5;                 // Weinberg 常數
+if (store.height) $('height').value = store.height;
 if (store.stepLen) $('stepLen').value = store.stepLen;
+const heightM = () => (parseFloat($('height').value) || DEFAULT_HEIGHT) / 100;
+function applyHeightPrior() {
+  const h = heightM(), L = STEP_RATIO * h;
+  if (!calibrated) { $('stepLen').value = L.toFixed(2); K = L / W_TYPICAL; }
+  $('heightHint').textContent = calibrated
+    ? `已校正，身高不影響步長（估計值會是 ${L.toFixed(2)} m）`
+    : `起始步長 = 0.40 × ${Math.round(h * 100)} cm = ${L.toFixed(2)} m` + ($('height').value ? '' : '（未填，用預設身高）');
+}
+function saveStore(extra) {
+  Object.assign(store, extra);
+  localStorage.setItem('pdr-cal', JSON.stringify(store));
+}
 let steps, F, W, track, stepLog, marks;  // F＝固定步長軌跡，W＝Weinberg 軌跡
 let trials = [];
 let heading = 0, compassRaw = null, compassZero = null, gyroHeading = 0;
@@ -262,11 +280,29 @@ $('btnCal').onclick = () => {
   const sumW = stepLog.reduce((s, p) => s + p.w, 0);
   const newL = d / steps, newK = d / sumW;
   const before = `校正前：① 算出 ${F.path.toFixed(1)} m、② 算出 ${W.path.toFixed(1)} m`;
-  $('stepLen').value = newL.toFixed(2);
+  $('stepLen').value = newL.toFixed(2); $('stepLen').oninput();
   K = newK; calibrated = true;
-  localStorage.setItem('pdr-cal', JSON.stringify({stepLen: +newL.toFixed(2), K}));
-  $('calResult').innerHTML = `${before}（實際 ${d} m，${steps} 步）<br>✅ ① 步長 = <b>${newL.toFixed(3)} m</b>　② K = <b>${newK.toFixed(3)}</b>`;
+  saveStore({stepLen: +newL.toFixed(2), K});
+  const ratio = $('height').value
+    ? `<br>📏 實際步長 ÷ 身高 = <b>${(newL / heightM()).toFixed(3)}</b>（起始值用 0.40，用來驗證這個比例準不準）`
+    : '<br>（填了身高的話，這裡會顯示「實際步長 ÷ 身高」，可以驗證 0.40 準不準）';
+  $('calResult').innerHTML = `${before}（實際 ${d} m，${steps} 步）<br>✅ ① 步長 = <b>${newL.toFixed(3)} m</b>　② K = <b>${newK.toFixed(3)}</b>${ratio}`;
+  applyHeightPrior();
   reset();
+};
+
+$('btnUncal').onclick = () => {
+  calibrated = false;
+  delete store.stepLen; delete store.K;
+  saveStore({});
+  applyHeightPrior(); $('stepLen').oninput();
+  $('calResult').textContent = '已清除校正，步長改回用身高估計。';
+};
+$('height').oninput = () => {
+  const h = parseFloat($('height').value);
+  if (h >= 100 && h <= 230) saveStore({height: h});
+  else if (!$('height').value) { delete store.height; saveStore({}); }
+  applyHeightPrior(); $('stepLen').oninput();
 };
 
 // ---- 錨點間距測試 ----
@@ -298,7 +334,7 @@ $('btnTrial').onclick = () => {
   const truth = parseFloat($('truth').value);
   trials.push({n: trials.length + 1, steps, truth: isNaN(truth) ? null : truth,
     ef: Math.hypot(F.x, F.y), ew: Math.hypot(W.x, W.y), F: {...F}, W: {...W},
-    stepLen: +$('stepLen').value, K, thr: +$('thr').value, src: $('headSrc').value, mode: $('lenMode').value,
+    stepLen: +$('stepLen').value, K, height: parseFloat($('height').value) || null, calibrated, thr: +$('thr').value, src: $('headSrc').value, mode: $('lenMode').value,
     endHeading: heading, log: stepLog.slice(), marks: marks.slice()});
   renderTrials();
   reset();
@@ -311,10 +347,10 @@ function renderTrials() {
 }
 
 $('btnCsv').onclick = () => {
-  const rows = ['# trials', 'trial,steps,truth_m,fixed_est_m,fixed_err_m,weinberg_est_m,weinberg_err_m,fixed_path_m,weinberg_path_m,step_len,K,threshold,heading_src,end_heading'];
+  const rows = ['# trials', 'trial,steps,truth_m,fixed_est_m,fixed_err_m,weinberg_est_m,weinberg_err_m,fixed_path_m,weinberg_path_m,step_len,K,height_cm,calibrated,threshold,heading_src,end_heading'];
   trials.forEach(t => rows.push([t.n, t.steps, t.truth ?? '', t.ef.toFixed(3), t.truth === null ? '' : (t.ef - t.truth).toFixed(3),
     t.ew.toFixed(3), t.truth === null ? '' : (t.ew - t.truth).toFixed(3), t.F.path.toFixed(2), t.W.path.toFixed(2),
-    t.stepLen, t.K.toFixed(4), t.thr, t.src, t.endHeading.toFixed(1)].join(',')));
+    t.stepLen, t.K.toFixed(4), t.height ?? '', t.calibrated, t.thr, t.src, t.endHeading.toFixed(1)].join(',')));
   rows.push('', '# anchor spacing test', 'trial,true_dist_m,steps,fixed_err_m,weinberg_err_m,fixed_x,fixed_y,weinberg_x,weinberg_y');
   trials.forEach(t => t.marks.forEach(m => rows.push([t.n, m.dist, m.steps, m.ef.toFixed(3), m.ew.toFixed(3),
     m.fx.toFixed(3), m.fy.toFixed(3), m.wx.toFixed(3), m.wy.toFixed(3)].join(','))));
@@ -330,6 +366,7 @@ $('btnCsv').onclick = () => {
 
 $('stepLen').oninput = () => $('stepLenV').textContent = (+$('stepLen').value).toFixed(2) + ' m';
 $('thr').oninput = () => $('thrV').textContent = (+$('thr').value).toFixed(2);
+applyHeightPrior();
 $('stepLen').oninput();
 
 // ---- 畫圖 ----
@@ -410,7 +447,7 @@ function loop() {
   $('sDisp').textContent = Math.hypot(p.x, p.y).toFixed(1);
   $('sPath').textContent = p.path.toFixed(1);
   $('sHead').textContent = running ? Math.round(heading) : '–';
-  $('kV').textContent = K.toFixed(3) + (calibrated ?'（已校正）' : '（預設，尚未校正）');
+  $('kV').textContent = K.toFixed(3) + (calibrated ?'（已校正）' : '（由身高估計，尚未校正）');
   drawMap(); drawSpark();
   requestAnimationFrame(loop);
 }
