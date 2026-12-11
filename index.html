@@ -3,133 +3,226 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e0f11">
 <title>PDR 定位測試</title>
 <style>
-  :root { color-scheme: dark; --bg:#111; --card:#1c1c1e; --fg:#eee; --mut:#999; --acc:#4da3ff; --w:#c58cff; --ok:#3ccf6e; --warn:#ffb020; }
+  :root { color-scheme: dark; --bg:#0e0f11; --card:#1a1b1f; --line:#2c2e34; --fg:#f2f3f5; --mut:#a3a7ae;
+          --acc:#4da3ff; --w:#c58cff; --ok:#3ccf6e; --warn:#ffb020; --bad:#ff6b6b; }
   * { box-sizing: border-box; }
-  body { margin:0; font-family: -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; background:var(--bg); color:var(--fg); padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
-  h1 { font-size: 18px; margin: 0 0 8px; }
-  h2 { font-size: 15px; margin: 0 0 6px; }
-  .card { background:var(--card); border-radius:12px; padding:10px; margin-bottom:10px; }
-  .stats { display:grid; grid-template-columns: repeat(4, 1fr); gap:6px; text-align:center; }
-  .stats b { display:block; font-size:22px; font-variant-numeric: tabular-nums; }
-  .stats span { font-size:11px; color:var(--mut); }
-  canvas { width:100%; display:block; border-radius:8px; background:#000; touch-action:none; }
-  #map { aspect-ratio: 1 / 1; }
-  #spark { height:70px; margin-top:6px; }
-  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
-  button { font: inherit; font-size:15px; border:0; border-radius:10px; padding:10px 14px; background:#333; color:var(--fg); }
-  button.primary { background:var(--acc); color:#000; font-weight:600; }
-  button.big { width:100%; padding:16px; font-size:17px; background:var(--warn); color:#000; font-weight:600; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin:0; font: 16px/1.5 -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; background:var(--bg); color:var(--fg);
+         padding: calc(10px + env(safe-area-inset-top)) 12px calc(120px + env(safe-area-inset-bottom)); }
+  h1 { font-size: 18px; margin: 0; }
+  h2 { font-size: 16px; margin: 0; }
+  .top { display:flex; justify-content:space-between; align-items:center; margin: 2px 2px 10px; }
+  .pill { font-size:13px; padding:4px 10px; border-radius:99px; background:#26282d; color:var(--mut); }
+  .pill.on { background:#16351f; color:var(--ok); }
+  .pill.walk { background:#3a2c0b; color:var(--warn); }
+  .card { background:var(--card); border-radius:14px; padding:12px; margin-bottom:10px; }
+
+  .stats { display:grid; grid-template-columns: repeat(4, 1fr); gap:4px; text-align:center; }
+  .stats b { display:block; font-size:26px; line-height:1.2; font-variant-numeric: tabular-nums; }
+  .stats span { font-size:12px; color:var(--mut); }
+  .pop { animation: pop .18s ease-out; }
+  @keyframes pop { 0% { transform: scale(1.18); color: var(--ok); } 100% { transform: scale(1); } }
+
+  canvas { width:100%; display:block; border-radius:10px; background:#000; touch-action:none; }
+  #map { aspect-ratio: 4 / 3; }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:13px; color:var(--mut); margin-top:8px; }
+  .legend i { display:inline-block; vertical-align:middle; margin-right:5px; }
+  .sw { width:16px; height:3px; border-radius:2px; }
+  .dot { width:9px; height:9px; border-radius:50%; }
+
+  .seg { display:grid; grid-template-columns: repeat(3, 1fr); gap:4px; background:var(--card); border-radius:14px; padding:4px; margin-bottom:10px; }
+  .seg button { min-height:44px; background:transparent; color:var(--mut); font-weight:500; padding:6px 4px; }
+  .seg button[aria-selected="true"] { background:#33363d; color:var(--fg); font-weight:600; }
+  .seg button:disabled { opacity:.45; }
+
+  ol.steps { margin:0 0 14px; padding-left: 1.3em; color:var(--mut); font-size:15px; }
+  ol.steps li { margin-bottom:4px; }
+  ol.steps b { color:var(--fg); font-weight:600; }
+  .field { margin-bottom:12px; }
+  .field > label { display:block; font-size:14px; color:var(--mut); margin-bottom:6px; }
+  .inp { display:flex; align-items:center; gap:8px; }
+  .inp span { color:var(--mut); }
+  .two { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+  input[type=number] { width:100%; min-height:48px; font: inherit; font-size:18px; padding:8px 12px; border-radius:10px;
+                       border:1px solid #3a3d44; background:#0b0c0e; color:var(--fg); }
+  input[type=number]:focus { outline: 2px solid var(--acc); outline-offset: 1px; }
+  .note { font-size:13px; color:var(--mut); margin:6px 0 0; }
+  .now { font-size:14px; color:var(--mut); margin:0 0 10px; }
+  .now b { color:var(--fg); }
+
+  button { font: inherit; font-size:16px; font-weight:600; border:0; border-radius:12px; min-height:48px; padding:10px 16px;
+           background:#2c2f35; color:var(--fg); touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  button:active { transform: scale(.98); }
   button:disabled { opacity:.4; }
-  label { font-size:13px; color:var(--mut); }
-  input[type=range] { flex:1; }
-  input[type=number] { width:76px; font:inherit; padding:6px; border-radius:8px; border:1px solid #444; background:#000; color:var(--fg); }
-  select { font:inherit; padding:6px; border-radius:8px; background:#000; color:var(--fg); border:1px solid #444; }
-  table { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric: tabular-nums; }
-  th, td { padding:4px; border-bottom:1px solid #333; text-align:right; }
+  button.link { background:none; color:var(--acc); padding:0; font-weight:500; font-size:15px; min-height:44px; }
+  button.link.danger { color:var(--bad); }
+
+  .result { background:#0b0c0e; border-radius:10px; padding:12px; font-size:15px; line-height:1.7; margin-bottom:8px; }
+  .result:empty { display:none; }
+  .result .big { font-size:22px; font-weight:700; }
+
+  table { width:100%; border-collapse:collapse; font-size:14px; font-variant-numeric: tabular-nums; }
+  th, td { padding:8px 4px; border-bottom:1px solid var(--line); text-align:right; }
+  th { font-weight:500; color:var(--mut); font-size:13px; }
   th:first-child, td:first-child { text-align:left; }
-  td.bad { color:#ff6b6b; }
-  #msg { font-size:13px; color:var(--warn); min-height:1em; }
-  .hint { font-size:12px; color:var(--mut); line-height:1.5; }
+  td.bad { color:var(--bad); font-weight:600; }
+  .empty { color:var(--mut); font-size:14px; padding:10px 0 4px; }
+  .head { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; }
   .f { color:var(--acc); } .wc { color:var(--w); }
-  .result { font-size:14px; line-height:1.6; margin-top:6px; }
+
+  details.card summary { min-height:44px; display:flex; align-items:center; font-weight:600; cursor:pointer; list-style:none; }
+  details.card summary::-webkit-details-marker { display:none; }
+  details.card summary::after { content:"＋"; margin-left:auto; color:var(--mut); }
+  details.card[open] summary::after { content:"－"; }
+  .set { display:flex; align-items:center; gap:10px; margin:10px 0; }
+  .set > label { font-size:14px; color:var(--mut); min-width:5.5em; }
+  .set output { min-width:4em; text-align:right; font-variant-numeric: tabular-nums; }
+  input[type=range] { flex:1; min-height:44px; }
+  select { flex:1; min-height:44px; font:inherit; font-size:15px; padding:6px 10px; border-radius:10px; background:#0b0c0e; color:var(--fg); border:1px solid #3a3d44; }
+  #spark { height:80px; margin-top:6px; }
+
+  .bar { position:fixed; left:0; right:0; bottom:0; z-index:10; padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+         background:rgba(14,15,17,.94); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border-top:1px solid var(--line); }
+  #msg { font-size:14px; color:var(--warn); margin:0 2px 8px; }
+  #msg:empty { display:none; }
+  .bar-btns { display:flex; gap:8px; }
+  #btnPrimary { flex:1; min-height:60px; font-size:19px; background:var(--acc); color:#001022; }
+  #btnPrimary.mark { min-height:76px; background:var(--warn); color:#1a1200; }
+  #btnSecondary { min-width:88px; }
 </style>
 </head>
 <body>
-<h1>PDR 定位測試</h1>
 
-<div class="card">
-  <div class="stats">
-    <div><b id="sSteps">0</b><span>步數</span></div>
-    <div><b id="sDisp">0.0</b><span>離起點 (m)</span></div>
-    <div><b id="sPath">0.0</b><span>走過 (m)</span></div>
-    <div><b id="sHead">–</b><span>方向 (°)</span></div>
-  </div>
-</div>
+<header class="top">
+  <h1>PDR 定位測試</h1>
+  <span id="status" class="pill">感測器未啟動</span>
+</header>
 
-<div class="card">
-  <canvas id="map"></canvas>
-  <div class="hint"><span class="f">藍線＝固定步長</span>、<span class="wc">紫線＝Weinberg</span>，選中的那條是實線。黃點＝錨點間距測試的標記位置。▲ 上方＝按「開始」或「歸零」時手機朝向。</div>
-</div>
+<section class="card stats" aria-label="目前數據">
+  <div><b id="sSteps">0</b><span>步數</span></div>
+  <div><b id="sDisp">0.0</b><span>離起點 m</span></div>
+  <div><b id="sPath">0.0</b><span>走過 m</span></div>
+  <div><b id="sHead">–</b><span>方向 °</span></div>
+</section>
 
-<div class="card">
-  <div class="row">
-    <button id="btnStart" class="primary">開始</button>
-    <button id="btnReset" disabled>歸零</button>
+<section class="card">
+  <canvas id="map" aria-label="走過的路線"></canvas>
+  <div class="legend">
+    <span><i class="sw" style="background:var(--acc)"></i>① 固定步長</span>
+    <span><i class="sw" style="background:var(--w)"></i>② Weinberg</span>
+    <span><i class="dot" style="background:var(--ok)"></i>起點</span>
+    <span><i class="dot" style="background:var(--warn)"></i>標記</span>
+    <span>▲ 上方＝起步時手機朝向</span>
   </div>
-  <div id="msg"></div>
-</div>
+</section>
 
-<div class="card">
-  <h2>設定</h2>
-  <div class="row"><label>步長模式</label>
-    <select id="lenMode">
-      <option value="fixed">① 固定步長</option>
-      <option value="weinberg">② Weinberg（依每步晃動自動調整）</option>
-    </select>
-  </div>
-  <div class="row"><label>身高 (cm)</label><input type="number" id="height" inputmode="decimal" placeholder="可略過"><span id="heightHint" class="hint"></span></div>
-  <div class="row"><label>固定步長</label><input type="range" id="stepLen" min="0.4" max="1.0" step="0.01" value="0.70"><span id="stepLenV">0.70 m</span></div>
-  <div class="row"><label>Weinberg K</label><span id="kV">–</span></div>
-  <div class="row"><label>數步門檻</label><input type="range" id="thr" min="0.2" max="3" step="0.05" value="0.6"><span id="thrV">0.60</span></div>
-  <div class="row"><label>方向來源</label>
-    <select id="headSrc">
-      <option value="gyro">陀螺儀積分（不受鋼構干擾，會慢慢飄）</option>
-      <option value="compass">指南針（不會飄，但怕金屬干擾）</option>
-    </select>
-  </div>
-  <canvas id="spark"></canvas>
-  <div class="hint">藍線＝加速度偏離基準的量，灰線＝基準，黃線＝門檻，綠點＝一步。最近波峰高度：<b id="peakV">–</b></div>
-</div>
+<nav class="seg" role="tablist" aria-label="測試項目">
+  <button role="tab" data-mode="cal">校正步長</button>
+  <button role="tab" data-mode="anchor">錨點間距</button>
+  <button role="tab" data-mode="dist">量距離</button>
+</nav>
 
-<div class="card">
-  <h2>③ 步長校正（錨點校正用同一套算法）</h2>
-  <div class="hint">按「歸零」→ 走完一段量好的距離 → 填距離 → 按校正。會同時算出①的步長和②的 K，存在這支手機上，下次打開還在。</div>
-  <div class="row">
-    <label>走過的實際距離 (m)</label><input type="number" id="calDist" inputmode="decimal" value="20">
-    <button id="btnCal" disabled>用剛剛這趟校正</button>
-    <button id="btnUncal">清除校正（改回用身高估計）</button>
+<section class="card" data-panel="cal" role="tabpanel">
+  <ol class="steps">
+    <li>在走廊量好一段距離，填在下面</li>
+    <li>站在起點、手機朝前方，按<b>開始走</b></li>
+    <li>走到終點按<b>走完了</b>，步長會自動算好並存在這支手機</li>
+  </ol>
+  <div class="two">
+    <div class="field"><label for="calDist">這段距離</label><div class="inp"><input type="number" id="calDist" inputmode="decimal" value="20"><span>m</span></div></div>
+    <div class="field"><label for="height">身高（可略過）</label><div class="inp"><input type="number" id="height" inputmode="decimal" placeholder="165"><span>cm</span></div></div>
   </div>
-  <div id="calResult" class="result hint"></div>
-</div>
+  <p id="calNow" class="now"></p>
+  <div id="calResult" class="result"></div>
+  <button id="btnUncal" class="link">清除校正，改回用身高估計</button>
+</section>
 
-<div class="card">
-  <h2>錨點間距測試</h2>
-  <div class="hint">在<b>直走廊</b>每隔固定距離貼膠帶當標記。站在起點、手機朝走廊方向按「歸零」，開始走，每經過一個標記就按一下大按鈕（不用停下來）。看誤差在哪一段超過容許值，那就是錨點最遠能放的距離。</div>
-  <div class="row">
-    <label>標記間距 (m)</label><input type="number" id="markGap" inputmode="decimal" value="5">
-    <label>可容許誤差 (m)</label><input type="number" id="tol" inputmode="decimal" value="3">
+<section class="card" data-panel="anchor" role="tabpanel" hidden>
+  <ol class="steps">
+    <li>在<b>直走廊</b>每隔固定距離貼膠帶當標記</li>
+    <li>站在起點、手機朝走廊方向，按<b>開始走</b></li>
+    <li>每經過一個標記就按一下大按鈕，不用停下來</li>
+    <li>誤差開始超過容許值的地方，就是錨點最遠能放的距離</li>
+  </ol>
+  <div class="two">
+    <div class="field"><label for="markGap">標記間距</label><div class="inp"><input type="number" id="markGap" inputmode="decimal" value="5"><span>m</span></div></div>
+    <div class="field"><label for="tol">可容許誤差</label><div class="inp"><input type="number" id="tol" inputmode="decimal" value="3"><span>m</span></div></div>
   </div>
-  <button id="btnMark" class="big" disabled>經過下一個標記</button>
-  <table style="margin-top:8px">
-    <thead><tr><th>實際距離</th><th>步數</th><th class="f">① 誤差</th><th class="wc">② 誤差</th></tr></thead>
+  <div id="markResult" class="result"></div>
+  <table>
+    <thead><tr><th>標記</th><th>步數</th><th class="f">① 誤差</th><th class="wc">② 誤差</th></tr></thead>
     <tbody id="marks"></tbody>
   </table>
-  <div id="markResult" class="result"></div>
-</div>
+</section>
 
-<div class="card">
-  <h2>記錄每一趟</h2>
-  <div class="row">
-    <label>實際直線距離 (m)</label><input type="number" id="truth" inputmode="decimal" placeholder="20">
-    <button id="btnTrial" disabled>記錄這趟</button>
+<section class="card" data-panel="dist" role="tabpanel" hidden>
+  <ol class="steps">
+    <li>量好起點到終點的<b>直線距離</b>，填在下面</li>
+    <li>站在起點、手機朝前方，按<b>開始走</b></li>
+    <li>到終點按<b>走完了</b>，看兩種算法各差多少</li>
+  </ol>
+  <div class="field"><label for="truth">起點到終點的直線距離</label><div class="inp"><input type="number" id="truth" inputmode="decimal" placeholder="20"><span>m</span></div>
+    <p class="note">L 型（10 m＋10 m）填 14.14。不填也能記錄，只是不會算誤差。</p></div>
+  <div id="distResult" class="result"></div>
+</section>
+
+<section class="card">
+  <div class="head">
+    <h2>紀錄 <span id="recCount" style="color:var(--mut);font-weight:500"></span></h2>
     <button id="btnCsv">匯出 CSV</button>
   </div>
   <table>
-    <thead><tr><th>#</th><th>步數</th><th>實際</th><th class="f">① 估計</th><th class="f">① 誤差</th><th class="wc">② 估計</th><th class="wc">② 誤差</th></tr></thead>
+    <thead><tr><th>#</th><th>項目</th><th>步數</th><th>實際 m</th><th class="f">① 誤差</th><th class="wc">② 誤差</th></tr></thead>
     <tbody id="trials"></tbody>
   </table>
-  <div class="hint">誤差＝估計直線距離 − 實際（正＝高估）。L 型（10 m＋10 m）實際填 14.14。記錄後自動歸零，錨點間距測試的結果也會一起存進 CSV。</div>
+  <p id="trialsEmpty" class="empty">每走完一趟會自動記在這裡，重新整理也不會不見。</p>
+  <p class="note">誤差＝估計 − 實際（正＝高估）。</p>
+  <button id="btnClear" class="link danger" hidden>清除全部紀錄</button>
+</section>
+
+<details class="card" id="adv">
+  <summary>進階設定</summary>
+  <div class="set"><label for="lenMode">地圖主線</label>
+    <select id="lenMode">
+      <option value="fixed">① 固定步長</option>
+      <option value="weinberg">② Weinberg（每步依晃動調整）</option>
+    </select>
+  </div>
+  <div class="set"><label for="stepLen">固定步長</label><input type="range" id="stepLen" min="0.4" max="1.0" step="0.01" value="0.70"><output id="stepLenV">0.70 m</output></div>
+  <div class="set"><label for="thr">數步門檻</label><input type="range" id="thr" min="0.2" max="3" step="0.05" value="0.6"><output id="thrV">0.60</output></div>
+  <div class="set"><label for="headSrc">方向來源</label>
+    <select id="headSrc">
+      <option value="gyro">陀螺儀（不怕鋼構，會慢慢飄）</option>
+      <option value="compass">指南針（不會飄，怕金屬干擾）</option>
+    </select>
+  </div>
+  <canvas id="spark"></canvas>
+  <p class="note">藍線＝加速度偏離基準的量，黃虛線＝門檻，綠點＝一步。最近波峰：<b id="peakV">–</b></p>
+</details>
+
+<div class="bar">
+  <div id="msg" role="status"></div>
+  <div class="bar-btns">
+    <button id="btnSecondary" hidden></button>
+    <button id="btnPrimary">開始走</button>
+  </div>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
 const DEG = Math.PI / 180;
 const store = JSON.parse(localStorage.getItem('pdr-cal') || '{}');
+function saveStore(extra) {
+  Object.assign(store, extra);
+  localStorage.setItem('pdr-cal', JSON.stringify(store));
+}
 
 // ---- 狀態 ----
-let running = false;
+let sensorsOn = false, walking = false;
+let mode = ['cal', 'anchor', 'dist'].includes(store.mode) ? store.mode : 'cal';
 // 還沒校正時，用身高估起始步長：步長 ≈ 0.40 × 身高
 // 研究：一般走路約 0.41–0.45 × 身高；室內邊走邊看手機步伐較小，取偏低的 0.40（待實測驗證）
 const STEP_RATIO = 0.40, DEFAULT_HEIGHT = 165, W_TYPICAL = 1.3;  // W_TYPICAL＝Weinberg 每步 (max−min)^¼ 的典型值
@@ -137,20 +230,24 @@ let calibrated = store.K !== undefined;
 let K = store.K ?? 0.5;                 // Weinberg 常數
 if (store.height) $('height').value = store.height;
 if (store.stepLen) $('stepLen').value = store.stepLen;
+// 欄位記住上次填的值
+for (const id of ['calDist', 'markGap', 'tol', 'truth']) {
+  if (store.inputs?.[id] !== undefined) $(id).value = store.inputs[id];
+  $(id).addEventListener('change', () => saveStore({inputs: {...store.inputs, [id]: $(id).value}}));
+}
 const heightM = () => (parseFloat($('height').value) || DEFAULT_HEIGHT) / 100;
 function applyHeightPrior() {
   const h = heightM(), L = STEP_RATIO * h;
   if (!calibrated) { $('stepLen').value = L.toFixed(2); K = L / W_TYPICAL; }
-  $('heightHint').textContent = calibrated
-    ? `已校正，身高不影響步長（估計值會是 ${L.toFixed(2)} m）`
-    : `起始步長 = 0.40 × ${Math.round(h * 100)} cm = ${L.toFixed(2)} m` + ($('height').value ? '' : '（未填，用預設身高）');
-}
-function saveStore(extra) {
-  Object.assign(store, extra);
-  localStorage.setItem('pdr-cal', JSON.stringify(store));
+  $('stepLenV').textContent = (+$('stepLen').value).toFixed(2) + ' m';
+  $('btnUncal').hidden = !calibrated;
+  $('calNow').innerHTML = calibrated
+    ? `目前步長：<b>① ${(+$('stepLen').value).toFixed(2)} m</b>、<b>② K ${K.toFixed(3)}</b>（已校正，身高不影響）`
+    : `目前步長：<b>① ${L.toFixed(2)} m</b>、<b>② K ${K.toFixed(3)}</b>（還沒校正，用 0.40 × ${Math.round(h * 100)} cm 估計${$('height').value ? '' : '，身高沒填用預設'}）`;
 }
 let steps, F, W, track, stepLog, marks;  // F＝固定步長軌跡，W＝Weinberg 軌跡
 let trials = [];
+try { trials = JSON.parse(localStorage.getItem('pdr-trials') || '[]'); } catch {}
 let heading = 0, compassRaw = null, compassZero = null, gyroHeading = 0;
 let grav = {x:0, y:0, z:9.8};
 let smoothMag = 9.8, baseline = null, peak = 0, above = false, lastStepT = 0, lastMotionT = null;
@@ -189,7 +286,7 @@ function onMotion(e) {
   let isStep = false;
   if (!above && dyn > +$('thr').value && t - lastStepT > 250) {
     above = true; lastStepT = t; isStep = true;
-    if (running) takeStep();
+    if (walking) takeStep();
     winMax = -Infinity; winMin = Infinity;
   } else if (above && dyn < 0) {
     above = false;
@@ -229,36 +326,36 @@ function takeStep() {
   steps++;
   track.push({fx: F.x, fy: F.y, wx: W.x, wy: W.y});
   stepLog.push({t: Date.now(), heading, w, Lf, Lw, fx: F.x, fy: F.y, wx: W.x, wy: W.y});
+  const el = $('sSteps'); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
 }
 
 function norm(d) { return ((d % 360) + 360) % 360; }
 const useW = () => $('lenMode').value === 'weinberg';
 const cur = () => useW() ? W : F;
+const signed = v => (v >= 0 ? '+' : '') + v.toFixed(2);
+const say = text => $('msg').textContent = text;
 
-// ---- 開始 / 歸零 ----
-$('btnStart').onclick = async () => {
-  $('msg').textContent = '';
-  if (!window.isSecureContext) { $('msg').textContent = '要用 HTTPS 開這個網頁才讀得到感測器。'; return; }
+// 第一次按「開始走」時才要權限（iOS 一定要由點擊觸發）
+async function ensureSensors() {
+  if (sensorsOn) return true;
+  if (!window.isSecureContext) { say('要用 HTTPS 開這個網頁才讀得到感測器。'); return false; }
   try {
     if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
       const p1 = await DeviceMotionEvent.requestPermission();
       const p2 = await DeviceOrientationEvent.requestPermission();
-      if (p1 !== 'granted' || p2 !== 'granted') { $('msg').textContent = '沒有拿到動作感測器權限。到 Safari 設定重新允許後再試。'; return; }
+      if (p1 !== 'granted' || p2 !== 'granted') { say('沒有拿到動作感測器權限。到 Safari 設定重新允許後再試。'); return false; }
     }
-  } catch (err) { $('msg').textContent = '要求權限失敗：' + err.message; return; }
+  } catch (err) { say('要求權限失敗：' + err.message); return false; }
 
   window.addEventListener('devicemotion', onMotion);
   if ('ondeviceorientationabsolute' in window) window.addEventListener('deviceorientationabsolute', onOrient);
   else window.addEventListener('deviceorientation', onOrient);
   // 不等螢幕常亮的結果：有些瀏覽器這個請求會一直不回應
   navigator.wakeLock?.request('screen').then(l => wakeLock = l).catch(() => {});
-
-  running = true;
-  reset();
-  for (const id of ['btnStart']) $(id).disabled = true;
-  for (const id of ['btnReset', 'btnTrial', 'btnCal', 'btnMark']) $(id).disabled = false;
-  setTimeout(() => { if (lastMotionT === null) $('msg').textContent = '2 秒內沒收到感測器資料：這支手機或瀏覽器可能不支援。'; }, 2000);
-};
+  sensorsOn = true;
+  setTimeout(() => { if (lastMotionT === null) say('2 秒內沒收到感測器資料：這支手機或瀏覽器可能不支援。'); }, 2000);
+  return true;
+}
 
 function reset() {
   steps = 0;
@@ -270,87 +367,175 @@ function reset() {
   renderMarks();
 }
 reset();
-$('btnReset').onclick = reset;
-$('headSrc').onchange = reset;
 
-// ---- ③ 校正 ----
-$('btnCal').onclick = () => {
-  const d = parseFloat($('calDist').value);
-  if (!(d > 0) || steps < 5) { $('calResult').textContent = '至少要走 5 步以上、填好距離再按。'; return; }
-  const sumW = stepLog.reduce((s, p) => s + p.w, 0);
-  const newL = d / steps, newK = d / sumW;
-  const before = `校正前：① 算出 ${F.path.toFixed(1)} m、② 算出 ${W.path.toFixed(1)} m`;
-  $('stepLen').value = newL.toFixed(2); $('stepLen').oninput();
-  K = newK; calibrated = true;
-  saveStore({stepLen: +newL.toFixed(2), K});
-  const ratio = $('height').value
-    ? `<br>📏 實際步長 ÷ 身高 = <b>${(newL / heightM()).toFixed(3)}</b>（起始值用 0.40，用來驗證這個比例準不準）`
-    : '<br>（填了身高的話，這裡會顯示「實際步長 ÷ 身高」，可以驗證 0.40 準不準）';
-  $('calResult').innerHTML = `${before}（實際 ${d} m，${steps} 步）<br>✅ ① 步長 = <b>${newL.toFixed(3)} m</b>　② K = <b>${newK.toFixed(3)}</b>${ratio}`;
-  applyHeightPrior();
+// ---- 測試項目切換 ----
+function setMode(m) {
+  mode = m; saveStore({mode});
+  document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-selected', b.dataset.mode === m));
+  document.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== m);
+  renderBar();
+}
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+
+// ---- 底部按鈕：依「哪個測試、有沒有在走」決定 ----
+function renderBar() {
+  const p = $('btnPrimary'), s = $('btnSecondary');
+  p.classList.toggle('mark', walking && mode === 'anchor');
+  if (!walking) {
+    p.textContent = '開始走'; s.hidden = true;
+  } else if (mode === 'anchor') {
+    const gap = parseFloat($('markGap').value) || 5, n = marks.length + 1;
+    p.textContent = `經過第 ${n} 個標記 · ${+(n * gap).toFixed(2)} m`;
+    s.hidden = false; s.textContent = '結束';
+  } else {
+    p.textContent = '走完了';
+    s.hidden = false; s.textContent = '重來';
+  }
+  document.querySelectorAll('.seg button').forEach(b => b.disabled = walking);
+  const st = $('status');
+  st.className = 'pill' + (walking ? ' walk' : sensorsOn ? ' on' : '');
+  st.textContent = walking ? '走路中' : sensorsOn ? '感測器運作中' : '感測器未啟動';
+}
+
+let lastMarkT = 0;
+$('btnPrimary').onclick = async () => {
+  if (!walking) return startWalk();
+  if (mode === 'anchor') return mark();
+  finish();
+};
+$('btnSecondary').onclick = () => {
+  if (mode === 'anchor') finish();
+  else { reset(); say('已歸零。回到起點、手機朝前方再走一次。'); }
+};
+
+async function startWalk() {
+  say('');
+  if (mode === 'cal' && !(parseFloat($('calDist').value) > 0)) { say('先填這段走廊的距離。'); $('calDist').focus(); return; }
+  if (!(await ensureSensors())) return;
   reset();
+  walking = true;
+  renderBar();
+}
+
+function mark() {
+  const now = Date.now();
+  if (now - lastMarkT < 700) return;  // 防連點
+  lastMarkT = now;
+  const gap = parseFloat($('markGap').value) || 5;
+  const dist = (marks.length + 1) * gap;
+  // 直走廊：真實位置 = 起點正前方 dist 公尺
+  marks.push({dist, steps, ef: Math.hypot(F.x, F.y - dist), ew: Math.hypot(W.x, W.y - dist), fx: F.x, fy: F.y, wx: W.x, wy: W.y});
+  renderMarks(); renderBar();
+}
+
+function record(type, truth, extra = {}) {
+  const rec = {n: trials.length + 1, type, time: Date.now(), steps, truth,
+    ef: Math.hypot(F.x, F.y), ew: Math.hypot(W.x, W.y), F: {...F}, W: {...W},
+    stepLen: +$('stepLen').value, K, height: parseFloat($('height').value) || null, calibrated, thr: +$('thr').value, src: $('headSrc').value, mode: $('lenMode').value,
+    endHeading: heading, log: stepLog.slice(), marks: marks.slice(), ...extra};
+  trials.push(rec);
+  saveTrials(); renderTrials();
+  return rec;
+}
+
+function finish() {
+  walking = false;
+  renderBar();
+  if (mode === 'cal') {
+    const d = parseFloat($('calDist').value);
+    if (steps < 5) { say(`只數到 ${steps} 步，至少要 5 步才能校正。再走一次。`); return; }
+    const sumW = stepLog.reduce((s, p) => s + p.w, 0);
+    const newL = d / steps, newK = d / sumW;
+    const before = `校正前算出：① ${F.path.toFixed(1)} m、② ${W.path.toFixed(1)} m（實際 ${d} m，${steps} 步）`;
+    record('校正', d, {ef: F.path, ew: W.path});
+    $('stepLen').value = newL.toFixed(2);
+    K = newK; calibrated = true;
+    saveStore({stepLen: +newL.toFixed(2), K});
+    const ratio = $('height').value
+      ? `<br>實際步長 ÷ 身高 = <b>${(newL / heightM()).toFixed(3)}</b>（起始值用 0.40）`
+      : '';
+    $('calResult').innerHTML = `<span class="big">步長 ${newL.toFixed(2)} m</span><br>${before}<br>新的值：① 步長 <b>${newL.toFixed(3)} m</b>、② K <b>${newK.toFixed(3)}</b>${ratio}`;
+    applyHeightPrior();
+    say('校正完成，已存在這支手機。');
+  } else if (mode === 'dist') {
+    const truth = parseFloat($('truth').value);
+    const r = record('量距離', isNaN(truth) ? null : truth);
+    const err = v => r.truth === null ? '' : `（誤差 <b>${signed(v - r.truth)}</b>）`;
+    $('distResult').innerHTML = `${steps} 步，估計直線距離：<br><span class="f">① ${r.ef.toFixed(2)} m</span>${err(r.ef)}<br><span class="wc">② ${r.ew.toFixed(2)} m</span>${err(r.ew)}`;
+    say('已記錄這趟。');
+  } else {
+    if (!marks.length) { say('沒按到任何標記，這趟不記錄。'); return; }
+    const last = marks.at(-1);
+    record('錨點', last.dist, {ef: last.ef, ew: last.ew, absErr: true});
+    say('已記錄這趟。');
+  }
+}
+
+function renderMarks() {
+  const tol = parseFloat($('tol').value) || 3;
+  $('marks').innerHTML = marks.map((m, i) =>
+    `<tr><td>${i + 1}（${m.dist} m）</td><td>${m.steps}</td><td class="${m.ef > tol ? 'bad' : ''}">${m.ef.toFixed(2)}</td><td class="${m.ew > tol ? 'bad' : ''}">${m.ew.toFixed(2)}</td></tr>`).join('');
+  if (!marks.length) { $('markResult').innerHTML = ''; return; }
+  const verdict = (key, name, cls) => {
+    const i = marks.findIndex(m => m[key] > tol);
+    if (i === -1) return `<span class="${cls}">${name}</span>：到 ${marks.at(-1).dist} m 都在 ${tol} m 內，可以再走遠一點`;
+    const ok = i === 0 ? 0 : marks[i - 1].dist;
+    return `<span class="${cls}">${name}</span>：${marks[i].dist} m 時超過 ${tol} m → 錨點間距 <b>≤ ${ok} m</b>`;
+  };
+  $('markResult').innerHTML = verdict('ef', '① 固定步長', 'f') + '<br>' + verdict('ew', '② Weinberg', 'wc');
+}
+$('tol').oninput = renderMarks;
+$('markGap').oninput = renderBar;
+
+// ---- 紀錄 ----
+function saveTrials() {
+  try { localStorage.setItem('pdr-trials', JSON.stringify(trials)); }
+  catch { say('手機儲存空間滿了，這趟沒存進去。先匯出 CSV 再清除紀錄。'); }
+}
+function renderTrials() {
+  // 錨點：最後一個標記的位置誤差（絕對值）；校正：走過路程 − 實際；量距離：直線距離 − 實際
+  const e = (v, t) => t.truth === null ? '–' : t.absErr ? v.toFixed(2) : signed(v - t.truth);
+  $('trials').innerHTML = trials.slice().reverse().map(t =>
+    `<tr><td>${t.n}</td><td>${t.type ?? '量距離'}</td><td>${t.steps}</td><td>${t.truth ?? '–'}</td><td>${e(t.ef, t)}</td><td>${e(t.ew, t)}</td></tr>`).join('');
+  $('trialsEmpty').hidden = trials.length > 0;
+  $('btnClear').hidden = trials.length === 0;
+  $('recCount').textContent = trials.length ? `${trials.length} 趟` : '';
+}
+let clearArmed = null;
+$('btnClear').onclick = () => {
+  if (!clearArmed) {
+    $('btnClear').textContent = '確定要清除？再按一次';
+    clearArmed = setTimeout(() => { clearArmed = null; $('btnClear').textContent = '清除全部紀錄'; }, 3000);
+    return;
+  }
+  clearTimeout(clearArmed); clearArmed = null;
+  trials = []; saveTrials(); renderTrials();
+  $('btnClear').textContent = '清除全部紀錄';
 };
 
 $('btnUncal').onclick = () => {
   calibrated = false;
   delete store.stepLen; delete store.K;
   saveStore({});
-  applyHeightPrior(); $('stepLen').oninput();
-  $('calResult').textContent = '已清除校正，步長改回用身高估計。';
+  applyHeightPrior();
+  $('calResult').innerHTML = '';
+  say('已清除校正，步長改回用身高估計。');
 };
 $('height').oninput = () => {
   const h = parseFloat($('height').value);
   if (h >= 100 && h <= 230) saveStore({height: h});
   else if (!$('height').value) { delete store.height; saveStore({}); }
-  applyHeightPrior(); $('stepLen').oninput();
+  applyHeightPrior();
 };
-
-// ---- 錨點間距測試 ----
-$('btnMark').onclick = () => {
-  const gap = parseFloat($('markGap').value) || 5;
-  const dist = (marks.length + 1) * gap;
-  // 直走廊：真實位置 = 起點正前方 dist 公尺
-  marks.push({dist, steps, ef: Math.hypot(F.x, F.y - dist), ew: Math.hypot(W.x, W.y - dist), fx: F.x, fy: F.y, wx: W.x, wy: W.y});
-  renderMarks();
-};
-
-function renderMarks() {
-  const tol = parseFloat($('tol').value) || 3;
-  $('marks').innerHTML = marks.map(m =>
-    `<tr><td>${m.dist} m</td><td>${m.steps}</td><td class="${m.ef > tol ? 'bad' : ''}">${m.ef.toFixed(2)}</td><td class="${m.ew > tol ? 'bad' : ''}">${m.ew.toFixed(2)}</td></tr>`).join('');
-  if (!marks.length) { $('markResult').innerHTML = ''; return; }
-  const verdict = (key, name, cls) => {
-    const i = marks.findIndex(m => m[key] > tol);
-    if (i === -1) return `<span class="${cls}">${name}</span>：走到 ${marks.at(-1).dist} m 誤差都在 ${tol} m 內，可以再走遠一點。`;
-    const ok = i === 0 ? 0 : marks[i - 1].dist;
-    return `<span class="${cls}">${name}</span>：${marks[i].dist} m 時超過 ${tol} m → 錨點間距建議 <b>≤ ${ok} m</b>`;
-  };
-  $('markResult').innerHTML = verdict('ef', '① 固定步長', 'f') + '<br>' + verdict('ew', '② Weinberg', 'wc');
-}
-$('tol').oninput = renderMarks;
-
-// ---- 記錄每一趟 ----
-$('btnTrial').onclick = () => {
-  const truth = parseFloat($('truth').value);
-  trials.push({n: trials.length + 1, steps, truth: isNaN(truth) ? null : truth,
-    ef: Math.hypot(F.x, F.y), ew: Math.hypot(W.x, W.y), F: {...F}, W: {...W},
-    stepLen: +$('stepLen').value, K, height: parseFloat($('height').value) || null, calibrated, thr: +$('thr').value, src: $('headSrc').value, mode: $('lenMode').value,
-    endHeading: heading, log: stepLog.slice(), marks: marks.slice()});
-  renderTrials();
-  reset();
-};
-
-function renderTrials() {
-  const e = (est, t) => t.truth === null ? '–' : (est - t.truth).toFixed(2);
-  $('trials').innerHTML = trials.map(t =>
-    `<tr><td>${t.n}</td><td>${t.steps}</td><td>${t.truth ?? '–'}</td><td>${t.ef.toFixed(2)}</td><td>${e(t.ef, t)}</td><td>${t.ew.toFixed(2)}</td><td>${e(t.ew, t)}</td></tr>`).join('');
-}
 
 $('btnCsv').onclick = () => {
-  const rows = ['# trials', 'trial,steps,truth_m,fixed_est_m,fixed_err_m,weinberg_est_m,weinberg_err_m,fixed_path_m,weinberg_path_m,step_len,K,height_cm,calibrated,threshold,heading_src,end_heading'];
-  trials.forEach(t => rows.push([t.n, t.steps, t.truth ?? '', t.ef.toFixed(3), t.truth === null ? '' : (t.ef - t.truth).toFixed(3),
-    t.ew.toFixed(3), t.truth === null ? '' : (t.ew - t.truth).toFixed(3), t.F.path.toFixed(2), t.W.path.toFixed(2),
-    t.stepLen, t.K.toFixed(4), t.height ?? '', t.calibrated, t.thr, t.src, t.endHeading.toFixed(1)].join(',')));
+  if (!trials.length) { say('還沒有紀錄可以匯出。'); return; }
+  const rows = ['# trials', 'trial,type,steps,truth_m,fixed_est_m,fixed_err_m,weinberg_est_m,weinberg_err_m,fixed_path_m,weinberg_path_m,step_len,K,height_cm,calibrated,threshold,heading_src,end_heading'];
+  trials.forEach(t => {
+    const err = v => t.truth === null ? '' : (t.absErr ? v : v - t.truth).toFixed(3);
+    rows.push([t.n, t.type ?? '量距離', t.steps, t.truth ?? '', t.ef.toFixed(3), err(t.ef), t.ew.toFixed(3), err(t.ew),
+      t.F.path.toFixed(2), t.W.path.toFixed(2), t.stepLen, t.K.toFixed(4), t.height ?? '', t.calibrated, t.thr, t.src, t.endHeading.toFixed(1)].join(','));
+  });
   rows.push('', '# anchor spacing test', 'trial,true_dist_m,steps,fixed_err_m,weinberg_err_m,fixed_x,fixed_y,weinberg_x,weinberg_y');
   trials.forEach(t => t.marks.forEach(m => rows.push([t.n, m.dist, m.steps, m.ef.toFixed(3), m.ew.toFixed(3),
     m.fx.toFixed(3), m.fy.toFixed(3), m.wx.toFixed(3), m.wy.toFixed(3)].join(','))));
@@ -364,10 +549,12 @@ $('btnCsv').onclick = () => {
   a.click();
 };
 
-$('stepLen').oninput = () => $('stepLenV').textContent = (+$('stepLen').value).toFixed(2) + ' m';
+$('stepLen').oninput = () => { $('stepLenV').textContent = (+$('stepLen').value).toFixed(2) + ' m'; };
 $('thr').oninput = () => $('thrV').textContent = (+$('thr').value).toFixed(2);
+$('headSrc').onchange = () => { if (walking) { reset(); say('換了方向來源，已歸零。回到起點再走一次。'); } };
 applyHeightPrior();
-$('stepLen').oninput();
+renderTrials();
+setMode(mode);
 
 // ---- 畫圖 ----
 function fitCanvas(c) {
@@ -382,7 +569,6 @@ function fitCanvas(c) {
 function drawMap() {
   const [ctx, w, h] = fitCanvas($('map'));
   ctx.clearRect(0, 0, w, h);
-  const gap = parseFloat($('markGap').value) || 5;
   const pts = [];
   track.forEach(p => pts.push([p.fx, p.fy], [p.wx, p.wy]));
   marks.forEach(m => pts.push([0, m.dist]));
@@ -395,7 +581,7 @@ function drawMap() {
   const Y = py => h / 2 - (py - cy) * s;
 
   const grid = span > 30 ? 5 : 1;
-  ctx.strokeStyle = '#222'; ctx.lineWidth = 1; ctx.beginPath();
+  ctx.strokeStyle = '#1f2125'; ctx.lineWidth = 1; ctx.beginPath();
   for (let g = Math.floor((cx - span) / grid) * grid; g <= cx + span; g += grid) { ctx.moveTo(X(g), 0); ctx.lineTo(X(g), h); }
   for (let g = Math.floor((cy - span) / grid) * grid; g <= cy + span; g += grid) { ctx.moveTo(0, Y(g)); ctx.lineTo(w, Y(g)); }
   ctx.stroke();
@@ -422,6 +608,11 @@ function drawMap() {
   ctx.fillStyle = '#fff'; ctx.beginPath();
   ctx.moveTo(0, -14); ctx.lineTo(8, 8); ctx.lineTo(0, 3); ctx.lineTo(-8, 8); ctx.closePath(); ctx.fill();
   ctx.restore();
+
+  if (!walking && steps === 0) {
+    ctx.fillStyle = '#80858d'; ctx.font = '15px -apple-system, "PingFang TC", sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('按下方「開始走」，路線會畫在這裡', w / 2, h - 18);
+  }
 }
 
 function drawSpark() {
@@ -441,20 +632,20 @@ function drawSpark() {
 }
 
 function loop() {
-  if (running) heading = currentHeading();
+  if (walking) heading = currentHeading();
   const p = cur();
   $('sSteps').textContent = steps;
   $('sDisp').textContent = Math.hypot(p.x, p.y).toFixed(1);
   $('sPath').textContent = p.path.toFixed(1);
-  $('sHead').textContent = running ? Math.round(heading) : '–';
-  $('kV').textContent = K.toFixed(3) + (calibrated ?'（已校正）' : '（由身高估計，尚未校正）');
-  drawMap(); drawSpark();
+  $('sHead').textContent = walking ? Math.round(heading) : '–';
+  drawMap();
+  if ($('adv').open) drawSpark();
   requestAnimationFrame(loop);
 }
 loop();
 
 document.addEventListener('visibilitychange', async () => {
-  if (document.visibilityState === 'visible' && running && (!wakeLock || wakeLock.released)) {
+  if (document.visibilityState === 'visible' && sensorsOn && (!wakeLock || wakeLock.released)) {
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
   }
 });
